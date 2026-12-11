@@ -25,11 +25,9 @@ ROWS = 9999
 INFO_EVERY = timedelta(hours=24)
 CHUNK = 2000
 
-SB_HEADERS = {
-    "apikey": SB_KEY,
-    "Authorization": f"Bearer {SB_KEY}",
-    "Content-Type": "application/json",
-}
+SB_HEADERS = {"apikey": SB_KEY, "Content-Type": "application/json"}
+if SB_KEY.startswith("eyJ"):  # 예전 형식(JWT) service_role 키만 Bearer로도 보낸다. 새 sb_secret_ 키는 apikey 헤더만.
+    SB_HEADERS["Authorization"] = f"Bearer {SB_KEY}"
 
 INFO_FIELDS = ["statId", "statNm", "addr", "location", "lat", "lng", "useTime", "busiId", "busiNm",
                "busiCall", "zcode", "zscode", "kind", "kindDetail", "parkingFree", "note", "floorNum",
