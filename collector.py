@@ -10,6 +10,8 @@ Env:
   SUPABASE_URL          https://<ref>.supabase.co
   SUPABASE_SERVICE_KEY  service_role key (server only, never in the app)
 """
+import gzip
+import json
 import os
 import sys
 import time
@@ -157,11 +159,51 @@ def sample():
     return 0, n
 
 
+def upload(path, obj, max_age):
+    """공개 버킷 ev/에 gzip JSON을 덮어쓴다. 앱은 이 파일만 내려받는다."""
+    body = gzip.compress(json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8"), 9)
+    h = {"apikey": SB_KEY, "Content-Type": "application/gzip", "x-upsert": "true",
+         "cache-control": f"max-age={max_age}"}
+    if SB_KEY.startswith("eyJ"):
+        h["Authorization"] = f"Bearer {SB_KEY}"
+    r = requests.post(f"{SB_URL}/storage/v1/object/ev/{path}", headers=h, data=body, timeout=120)
+    if r.status_code >= 300:
+        raise RuntimeError(f"upload {path} {r.status_code}: {r.text[:300]}")
+    return len(body)
+
+
+def stations_missing():
+    r = requests.head(f"{SB_URL}/storage/v1/object/public/ev/stations.json.gz", timeout=30)
+    return r.status_code != 200
+
+
+def export_stations():
+    data = rpc("export_stations", {})
+    size = upload("stations.json.gz", data, 3600)
+    log("stations.json.gz", len(data["s"]), "stations", size, "bytes")
+    return 0, len(data["s"])
+
+
+def export_status():
+    data = rpc("export_status", {})
+    n = 0
+    for z, obj in data["z"].items():
+        upload(f"status/{z}.json.gz", {"t": data["t"], "s": obj}, 60)
+        n += len(obj)
+    upload("meta.json.gz", {"t": data["t"], "zones": sorted(data["z"].keys())}, 60)
+    return 0, n
+
+
 def main():
+    info_ran = False
     if info_due():
         run_logged("info", sync_info)
+        info_ran = True
     run_logged("status", sync_status)
     run_logged("sample", sample)
+    if info_ran or stations_missing():
+        run_logged("export_stations", export_stations)
+    run_logged("export_status", export_status)
 
 
 if __name__ == "__main__":
